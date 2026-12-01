@@ -102,25 +102,13 @@ def _scaled_cost(matrix: DistanceMatrix, objective: OptimizationObjective, i: in
 
 
 def _infer_reason(order: OrderNode, vehicles: list[VehicleInput]) -> str:
-    """Best guess at why an order went unserved.
-
-    OR-Tools does not say why it dropped a node — it just drops it — so the
-    cause is deduced by re-checking the order against the fleet. Ordered
-    most-certain first:
-
-      1. heavier than every vehicle  -> definitely CAPACITY_EXCEEDED
-      2. it had a time window        -> probably the window
-      3. otherwise                   -> the fleet simply ran out of room
-
-    Only the first is certain; the rest are informed guesses, which is why the
-    label is a hint for a dispatcher rather than a diagnosis.
-    """
-    max_cap = max((v.capacity_kg for v in vehicles), default=0)
-    if order.demand_kg > max_cap:
+    """Report a provable capacity limit and leave other causes undetermined."""
+    max_cap = max(v.capacity_kg for v in vehicles)
+    if math.ceil(order.demand_kg) > int(max_cap):
         return UnassignedReason.CAPACITY_EXCEEDED.value
-    if order.tw_start_min is not None or order.tw_end_min is not None:
-        return UnassignedReason.TIME_WINDOW_INFEASIBLE.value
-    return UnassignedReason.NO_AVAILABLE_VEHICLE.value
+    # A delivery window can be feasible on its own and still lose out to other
+    # stops competing for the same capacity, distance or time.
+    return UnassignedReason.UNKNOWN.value
 
 
 def _all_unassigned(orders: list[OrderNode], reason_fn) -> SolveResult:
