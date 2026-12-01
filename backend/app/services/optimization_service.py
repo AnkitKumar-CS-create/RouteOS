@@ -23,10 +23,11 @@ request should live.
 from __future__ import annotations
 
 import asyncio
+import math
 import time as _time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -193,6 +194,14 @@ def _route_to_dict(r) -> dict:
     }
 
 
+def _order_constraints(order: Order) -> list:
+    return [
+        order.weight_kg, order.service_time_minutes, order.priority.value,
+        order.delivery_window_start.isoformat() if order.delivery_window_start else None,
+        order.delivery_window_end.isoformat() if order.delivery_window_end else None,
+    ]
+
+
 async def _load_inputs(db: AsyncSession, req: OptimizationRequest):
     """Resolve and validate the depot, orders and vehicles for a request."""
     depot = (await db.execute(select(Depot).where(Depot.id == req.depot_id))).scalar_one_or_none()
@@ -344,6 +353,9 @@ async def _execute_run(
 
         payload = {
             "objective": req.objective.value,
+            "order_ids": sorted(o.id for o in orders),
+            "vehicle_ids": sorted(v.id for v in vehicles),
+            "order_constraints": {str(o.id): _order_constraints(o) for o in orders},
             "routes": [_route_to_dict(r) for r in chosen.routes],
             "unassigned": [
                 {"order_id": u.order_id, "order_number": u.order_number, "reason": u.reason}
@@ -556,11 +568,12 @@ async def _heartbeat(run_id: int, budget: int) -> None:
         pass
 
 
-async def get_run(db: AsyncSession, run_id: int) -> OptimizationRun:
+async def get_run(db: AsyncSession, run_id: int, *, lock: bool = False) -> OptimizationRun:
     """One run, or a 404. Used by the polling endpoint and by accept/discard."""
-    run = (
-        await db.execute(select(OptimizationRun).where(OptimizationRun.id == run_id))
-    ).scalar_one_or_none()
+    stmt = select(OptimizationRun).where(OptimizationRun.id == run_id)
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    run = (await db.execute(stmt)).scalar_one_or_none()
     if run is None:
         raise not_found("optimization_run", run_id)
     return run
@@ -586,55 +599,59 @@ async def accept_plan(db: AsyncSession, run_id: int) -> list[Route]:
     search is time-bounded, so a re-run could legitimately produce a different
     answer, and a dispatcher must get the plan they approved.
     """
-    run = await get_run(db, run_id)
-    # Both conditions: a run can be COMPLETED in principle yet have no payload
-    # if something went wrong, and accepting that would create empty routes.
+    # Serialize decisions for the same run before inspecting its routes.
+    run = await get_run(db, run_id, lock=True)
     if run.status != OptimizationStatus.COMPLETED or not run.result_payload:
         raise APIError("PLAN_NOT_READY", "Optimization run is not in a completed state", 409)
 
-    # Refuse a second accept.
-    #
-    # The status check above is not sufficient on its own: accepting does not
-    # change the run's status, so a COMPLETED run stays acceptable forever.
-    # Without this guard a double-click on Accept dispatches the fleet TWICE —
-    # a duplicate route per vehicle, orders re-assigned, and each vehicle's
-    # current_load_kg overwritten by the second plan.
-    #
-    # The routes themselves are the record of having been accepted: every one
-    # created below carries this run's id, so their existence is the check. No
-    # new column or status is needed.
-    already_accepted = (
-        await db.execute(
-            select(func.count(Route.id)).where(Route.optimization_run_id == run.id)
-        )
-    ).scalar_one()
-    if already_accepted:
-        raise APIError(
-            "PLAN_ALREADY_ACCEPTED",
-            f"This plan was already accepted and created {already_accepted} route(s)",
-            409,
-        )
+    existing = await db.scalar(
+        select(Route.id).where(Route.optimization_run_id == run.id).limit(1)
+    )
+    if existing is not None:
+        raise APIError("PLAN_ALREADY_ACCEPTED", "This plan already created routes", 409)
 
     payload = run.result_payload
-    # The origin the solver measured from — turns relative ETAs back into
-    # absolute timestamps below.
+    planned = payload["routes"]
+    if not planned:
+        raise APIError("PLAN_EMPTY", "This plan has no feasible routes to dispatch", 409)
+
+    # Lock shared resources in the same order across concurrent accepts.
+    vehicle_ids = {route["vehicle_id"] for route in planned}
+    order_ids = {stop["order_id"] for route in planned for stop in route["stops"]}
+    vehicles = {v.id: v for v in (await db.scalars(
+        select(Vehicle).where(Vehicle.id.in_(vehicle_ids)).order_by(Vehicle.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).all()}
+    orders = {o.id: o for o in (await db.scalars(
+        select(Order).where(Order.id.in_(order_ids)).order_by(Order.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).all()}
+    if len(vehicles) != len(vehicle_ids) or len(orders) != len(order_ids):
+        raise APIError("PLAN_STALE", "An order or vehicle was removed. Solve again.", 409)
+    snapshots = payload.get("order_constraints", {})
+    for route in planned:
+        vehicle = vehicles[route["vehicle_id"]]
+        route_orders = [orders[stop["order_id"]] for stop in route["stops"]]
+        if (
+            vehicle.status != VehicleStatus.AVAILABLE
+            or vehicle.home_depot_id != run.depot_id
+            or route["total_distance_km"] > (vehicle.max_route_distance_km or 200.0)
+            or math.fsum(order.weight_kg for order in route_orders) > vehicle.capacity_kg + 1e-9
+        ):
+            raise APIError("PLAN_STALE", "A vehicle is unavailable or exceeds its limits. Solve again.", 409)
+        for stop, order in zip(route["stops"], route_orders):
+            if (
+                order.status != OrderStatus.PENDING or order.depot_id != run.depot_id
+                or (order.latitude, order.longitude) != (stop["latitude"], stop["longitude"])
+                or (str(order.id) in snapshots and snapshots[str(order.id)] != _order_constraints(order))
+            ):
+                raise APIError("PLAN_STALE", "An order has changed. Solve again.", 409)
+
     horizon = datetime.fromisoformat(payload["horizon"])
-
-    # Generate route codes from the current highest id.
-    #
-    # Same caveat as order numbers: not concurrency-safe. Two simultaneous
-    # accepts could derive the same starting point and collide on the UNIQUE
-    # route_code. A sequence would be the robust fix.
-    max_route_id = (
-        await db.execute(select(Route.id).order_by(Route.id.desc()).limit(1))
-    ).scalar_one_or_none() or 0
     created: list[Route] = []
-    seq_counter = max_route_id
-
-    for r in payload["routes"]:
-        seq_counter += 1
+    for position, r in enumerate(planned, start=1):
         route = Route(
-            route_code=f"RT-{seq_counter:04d}",
+            route_code=f"RT-{run.id}-{position}",
             vehicle_id=r["vehicle_id"],
             depot_id=run.depot_id,
             # PLANNED, not ACTIVE: accepting commits the plan, but the vehicle
@@ -667,16 +684,9 @@ async def accept_plan(db: AsyncSession, run_id: int) -> list[Route]:
                     distance_from_previous_km=s["distance_from_previous_km"],
                 )
             )
-            # Take the order out of the planning pool, so a second optimization
-            # cannot assign it again. One query per stop — an N+1, but this runs
-            # once per accepted plan, not on a hot path.
-            order = (await db.execute(select(Order).where(Order.id == s["order_id"]))).scalar_one()
-            order.status = OrderStatus.ASSIGNED
+            orders[s["order_id"]].status = OrderStatus.ASSIGNED
 
-        vehicle = (
-            await db.execute(select(Vehicle).where(Vehicle.id == r["vehicle_id"]))
-        ).scalar_one()
-        # ASSIGNED removes it from the AVAILABLE pool the optimizer draws on.
+        vehicle = vehicles[r["vehicle_id"]]
         vehicle.status = VehicleStatus.ASSIGNED
         vehicle.current_load_kg = r["total_load_kg"]
         created.append(route)
@@ -702,7 +712,10 @@ async def discard_plan(db: AsyncSession, run_id: int) -> None:
     Silently does nothing if the run was not COMPLETED — discarding an already
     failed run is a no-op rather than an error, so the call is idempotent.
     """
-    run = await get_run(db, run_id)
+    run = await get_run(db, run_id, lock=True)
+    existing = await db.scalar(select(Route.id).where(Route.optimization_run_id == run.id).limit(1))
+    if existing is not None:
+        raise APIError("PLAN_ALREADY_ACCEPTED", "This plan already created routes", 409)
     if run.status == OptimizationStatus.COMPLETED:
         run.status = OptimizationStatus.FAILED
         run.error_message = "Plan discarded by user"

@@ -408,6 +408,44 @@ class TestAccept:
         after_second = (await db.execute(select(func.count(Route.id)))).scalar_one()
         assert after_second == after_first
 
+    async def test_overlapping_plan_stays_uncommitted(self, as_dispatcher, depot, db):
+        await _make_orders(db, depot)
+        await _make_vehicles(db, depot)
+        first = await self._solve(as_dispatcher, depot)
+        second = await self._solve(as_dispatcher, depot)
+
+        accepted = await as_dispatcher.post(f"{API}/optimization/runs/{first['id']}/accept")
+        assert accepted.status_code == 200, accepted.text
+        stale = await as_dispatcher.post(f"{API}/optimization/runs/{second['id']}/accept")
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "PLAN_STALE"
+        routes = (await as_dispatcher.get(f"{API}/routes")).json()
+        assert {route["id"] for route in routes} == {route["id"] for route in accepted.json()}
+
+    async def test_editing_service_time_invalidates_preview(self, as_dispatcher, depot, db):
+        orders = await _make_orders(db, depot)
+        await _make_vehicles(db, depot)
+        run = await self._solve(as_dispatcher, depot)
+        orders[0].service_time_minutes += 1
+        await db.flush()
+
+        stale = await as_dispatcher.post(f"{API}/optimization/runs/{run['id']}/accept")
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "PLAN_STALE"
+        assert (await as_dispatcher.get(f"{API}/routes")).json() == []
+
+    async def test_empty_plan_cannot_be_dispatched(self, as_dispatcher, depot, db):
+        orders = await _make_orders(db, depot, count=1)
+        orders[0].weight_kg = 1000
+        await db.flush()
+        await _make_vehicles(db, depot)
+        run = await self._solve(as_dispatcher, depot)
+        assert run["unassigned_count"] == 1
+
+        empty = await as_dispatcher.post(f"{API}/optimization/runs/{run['id']}/accept")
+        assert empty.status_code == 409
+        assert empty.json()["error"]["code"] == "PLAN_EMPTY"
+
     async def test_cannot_accept_a_missing_run(self, as_dispatcher):
         res = await as_dispatcher.post(f"{API}/optimization/runs/999999/accept")
         assert res.status_code == 404
