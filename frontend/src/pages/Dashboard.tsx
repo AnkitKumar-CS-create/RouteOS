@@ -117,12 +117,14 @@ export default function Dashboard() {
                   innerRadius={45}
                   outerRadius={80}
                   paddingAngle={2}
+                  isAnimationActive={false}
                 >
                   {(byStatus.data || []).map((d) => (
                     <Cell key={d.status} fill={STATUS_COLORS[d.status] || "#94a3b8"} />
                   ))}
                 </Pie>
                 <Tooltip />
+                <Legend formatter={(status) => String(status).replaceAll("_", " ").toLowerCase()} />
               </PieChart>
             </ResponsiveContainer>
           </div>

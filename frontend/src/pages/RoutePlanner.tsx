@@ -6,11 +6,12 @@
 //
 // Three panels: pending orders (left), the map (centre), controls and the
 // result (right). See pages/README.md.
-import { useMemo, useState } from "react";
-import { MapContainer, Marker, Polyline, Popup, TileLayer } from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../components/Layout";
-import { EmptyState, Skeleton, StatusBadge } from "../components/ui";
+import { EmptyState, ErrorState, Skeleton, StatusBadge } from "../components/ui";
+import { ApiError } from "../api/client";
 import { depotApi, optimizationApi, orderApi, vehicleApi } from "../api/endpoints";
 import { useToast } from "../stores/toast";
 import { useFleetSocket } from "../hooks/useFleetSocket";
@@ -138,7 +139,17 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
       orders.refetch();
       vehicles.refetch();
     },
-    onError: (e: any) => push(e.message, "error"),
+    onError: (error) => {
+      push(error.message, "error");
+      if (error instanceof ApiError && error.code === "PLAN_STALE") {
+        setRun(null);
+        setReference(null);
+        setSelOrders(new Set());
+        setSelVehicles(new Set());
+        orders.refetch();
+        vehicles.refetch();
+      }
+    },
   });
 
   // Toggle membership immutably. A NEW Set every time, because mutating the
@@ -169,6 +180,7 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
   }, [payload, depot]);
 
   const comp = payload?.comparison;
+  const routeBounds = useMemo(() => polylines.flatMap((line) => line.positions), [polylines]);
 
   return (
     <div className="grid flex-1 gap-4 p-4 xl:min-h-0 xl:grid-cols-[minmax(12rem,1fr)_minmax(18rem,2fr)_minmax(18rem,1.25fr)]">
@@ -188,6 +200,8 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
           <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
             {orders.isLoading ? (
               <Skeleton className="h-40" />
+            ) : orders.isError ? (
+              <ErrorState message="Could not load pending orders." />
             ) : (
               (orders.data?.items || []).map((o) => (
                 <label key={o.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-sm ${selOrders.has(o.id) ? "border-brand-400 bg-brand-50" : "border-transparent hover:bg-ink-50"}`}>
@@ -205,6 +219,7 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
         {/* CENTER: map */}
         <div className="card relative isolate min-h-80 overflow-hidden">
           <MapContainer center={[depot.latitude, depot.longitude]} zoom={11} className="h-full">
+            <FitRoutes positions={routeBounds} />
             <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap" />
             {depot && <Marker position={[depot.latitude, depot.longitude]} icon={depotIcon}><Popup>{depot.name}</Popup></Marker>}
             {polylines.map((p, i) => (
@@ -232,6 +247,9 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
           <div className="space-y-3 border-b border-ink-200 p-4">
             <h3 className="text-sm font-semibold">Available Vehicles</h3>
             <div className="max-h-40 space-y-1 overflow-y-auto">
+              {vehicles.isLoading && <Skeleton className="h-20" />}
+              {vehicles.isError && <ErrorState message="Could not load available vehicles." />}
+              {vehicles.data?.length === 0 && <p className="text-sm text-ink-500">No vehicles available at this depot.</p>}
               {(vehicles.data || []).map((v) => (
                 <label key={v.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 text-sm ${selVehicles.has(v.id) ? "border-brand-400 bg-brand-50" : "border-transparent hover:bg-ink-50"}`}>
                   <input type="checkbox" checked={selVehicles.has(v.id)} onChange={() => toggle(selVehicles, v.id, setSelVehicles)} />
@@ -313,14 +331,14 @@ function PlannerWorkspace({ depot }: { depot: Depot }) {
                   <Metric label="Duration" value={`${Math.round(comp.optimized.estimated_duration_minutes)} min`} />
                   <Metric label="Assigned" value={comp.optimized.assigned_orders} />
                 </div>
-                <div className="rounded-lg bg-green-50 p-3 text-sm">
-                  <div className="font-medium text-green-800">vs. naive baseline</div>
+                <div className="rounded-lg bg-ink-50 p-3 text-sm">
+                  <div className="font-medium text-ink-800">Compared with nearest neighbour</div>
                   <div className="mt-1 grid grid-cols-3 gap-1 text-center text-xs">
-                    <div><div className="text-lg font-semibold text-green-700">{comp.distance_reduction_pct}%</div>distance</div>
-                    <div><div className="text-lg font-semibold text-green-700">{comp.time_reduction_pct}%</div>time</div>
-                    <div><div className="text-lg font-semibold text-green-700">{comp.vehicles_reduction_pct}%</div>vehicles</div>
+                    <BaselineDelta label="distance" value={comp.distance_reduction_pct} />
+                    <BaselineDelta label="time" value={comp.time_reduction_pct} />
+                    <BaselineDelta label="vehicles" value={comp.vehicles_reduction_pct} />
                   </div>
-                  <div className="mt-2 text-[11px] text-green-700">
+                  <div className="mt-2 text-xs text-ink-600">
                     Baseline: {comp.baseline.total_distance_km} km / {comp.baseline.vehicles_used} vehicles
                   </div>
                 </div>
@@ -380,6 +398,24 @@ function Metric({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+
+function FitRoutes({ positions }: { positions: [number, number][] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (positions.length) map.fitBounds(positions, { padding: [28, 28], maxZoom: 13, animate: false });
+  }, [map, positions]);
+  return null;
+}
+
+function BaselineDelta({ label, value }: { label: string; value: number }) {
+  const color = value < 0 ? "text-amber-800" : value > 0 ? "text-green-700" : "text-ink-600";
+  return (
+    <div>
+      <div className={`text-lg font-semibold tabular-nums ${color}`}>{value}%</div>
+      {label}
+    </div>
+  );
+}
 
 const unassignedLabel: Record<string, string> = {
   CAPACITY_EXCEEDED: "Exceeds vehicle capacity",
