@@ -18,6 +18,8 @@ export default function Fleet() {
   const qc = useQueryClient();
   const push = useToast((s) => s.push);
   const editable = canManage(useAuth((s) => s.user?.role));
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
 
@@ -37,6 +39,13 @@ export default function Fleet() {
     onError: (e: any) => push(e.message, "error"),
   });
 
+  const needle = search.trim().toLowerCase();
+  const visibleVehicles = (vehicles.data ?? []).filter((vehicle) =>
+    (!statusFilter || vehicle.status === statusFilter)
+    && [vehicle.registration_number, vehicle.driver_name, vehicle.vehicle_type]
+      .some((value) => value?.toLowerCase().includes(needle))
+  );
+
   return (
     <div>
       <PageHeader
@@ -44,14 +53,30 @@ export default function Fleet() {
         subtitle="Vehicles & drivers"
         actions={editable && <button className="btn-primary" onClick={() => { setEditing(null); setModalOpen(true); }}>+ Add Vehicle</button>}
       />
-      <div className="p-6">
+      <div className="space-y-4 p-4 sm:p-6">
+        <div className="card flex flex-wrap items-end gap-3 p-4">
+          <label className="min-w-44 flex-1 text-sm font-medium">Search fleet
+            <input className="input mt-1" placeholder="Registration, driver or type" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <label className="min-w-40 text-sm font-medium">Status
+            <select className="input mt-1" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="">All statuses</option>
+              {STATUSES.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+            </select>
+          </label>
+          {vehicles.data && <p className="self-center text-sm text-ink-500">{visibleVehicles.length} of {vehicles.data.length} vehicles</p>}
+        </div>
         {vehicles.isLoading ? (
           <Skeleton className="h-64" />
-        ) : !vehicles.data || vehicles.data.length === 0 ? (
-          <EmptyState title="No vehicles" />
+        ) : vehicles.isError ? (
+          <div role="alert" className="card flex flex-wrap items-center justify-between gap-2 p-4">
+            <span>Could not load fleet.</span><button className="btn-ghost" onClick={() => vehicles.refetch()}>Retry</button>
+          </div>
+        ) : visibleVehicles.length === 0 ? (
+          <EmptyState title="No matching vehicles" />
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {vehicles.data.map((v) => {
+            {visibleVehicles.map((v) => {
               const util = v.capacity_kg ? Math.round((v.current_load_kg / v.capacity_kg) * 100) : 0;
               return (
                 <div key={v.id} className="card p-4">

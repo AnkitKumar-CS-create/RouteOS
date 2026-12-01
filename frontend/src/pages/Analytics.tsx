@@ -2,14 +2,22 @@
 //
 // Distinct from the Dashboard: this answers "how have we done over a period"
 // rather than "what is happening now", so nothing here polls.
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader } from "../components/Layout";
-import { KpiCard, Skeleton } from "../components/ui";
+import { ErrorState, KpiCard, Skeleton } from "../components/ui";
 import { analyticsApi } from "../api/endpoints";
 
 export default function Analytics() {
-  const summary = useQuery({ queryKey: ["an-summary"], queryFn: () => analyticsApi.summary() });
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const validRange = !start || !end || start <= end;
+  const summary = useQuery({
+    queryKey: ["an-summary", start, end],
+    queryFn: () => analyticsApi.summary({ start: start || undefined, end: end || undefined }),
+    enabled: validRange,
+  });
   const savings = useQuery({ queryKey: ["an-savings"], queryFn: analyticsApi.optimizationSavings });
   const distByVeh = useQuery({ queryKey: ["an-dist"], queryFn: analyticsApi.distanceByVehicle });
   const overTime = useQuery({ queryKey: ["an-time"], queryFn: analyticsApi.deliveriesOverTime });
@@ -18,13 +26,21 @@ export default function Analytics() {
   return (
     <div>
       <PageHeader title="Analytics" subtitle="Fleet performance & optimization impact" />
-      <div className="space-y-5 p-6">
+      <div className="space-y-5 p-4 sm:p-6">
+        <div className="card flex flex-wrap items-end gap-4 p-4">
+          <h2 className="self-center text-sm font-semibold">Summary period</h2>
+          <label className="text-sm">Start date<input className="input mt-1" type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
+          <label className="text-sm">End date<input className="input mt-1" type="date" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
+          {(start || end) && <button className="btn-ghost" onClick={() => { setStart(""); setEnd(""); }}>Reset</button>}
+        </div>
+        {!validRange && <ErrorState message="End date must be on or after the start date." />}
+        {summary.isError && <ErrorState message="Could not load the performance summary." />}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           {/* Tests the data rather than isLoading, so a refetch keeps the
               current numbers on screen instead of flashing back to skeletons. */}
-          {!s ? (
+          {summary.isLoading ? (
             Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-20" />)
-          ) : (
+          ) : s && (
             <>
               <KpiCard label="Avg route distance" value={`${s.avg_route_distance_km} km`} />
               <KpiCard label="Avg route duration" value={`${s.avg_route_duration_minutes} min`} />
@@ -48,7 +64,7 @@ export default function Analytics() {
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Area type="monotone" dataKey="before_km" stroke="#94a3b8" fill="#e2e8f0" name="Baseline km" />
-                <Area type="monotone" dataKey="after_km" stroke="#2f66f6" fill="#bcd2ff" name="Optimized km" />
+                <Area type="monotone" dataKey="after_km" stroke="#087b6b" fill="#a0e1d3" name="Optimized km" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -72,7 +88,7 @@ export default function Analytics() {
                 <XAxis dataKey="vehicle" tick={{ fontSize: 10 }} interval={0} angle={-30} textAnchor="end" height={60} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="distance_km" fill="#2f66f6" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="distance_km" fill="#087b6b" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -2,6 +2,7 @@
 //
 // Five independent queries rather than one aggregate call, so each panel loads
 // and refetches on its own and a slow chart cannot hold up the tiles.
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bar,
@@ -51,15 +52,29 @@ export default function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="Operations Dashboard" subtitle="Live fleet & delivery overview" />
+      <PageHeader title="Operations Dashboard" subtitle="Monitor delivery volume, fleet availability and service performance" />
+      <div className="mx-4 mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-ink-900 p-5 text-white sm:mx-6">
+        <div>
+          <h2 className="text-xl font-semibold">Dispatch overview</h2>
+          <p className="mt-1 text-sm text-slate-300">{s ? `${s.pending} pending orders · ${s.available_vehicles} available vehicles` : "Plan deliveries and monitor your fleet."}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link className="btn bg-brand-300 text-ink-900 hover:bg-brand-200" to="/planner">Plan routes</Link>
+          <Link className="btn border border-white/30 text-white hover:bg-white/10" to="/live">Live operations</Link>
+        </div>
+      </div>
       <div className="space-y-5 p-6">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        {summary.isError && <div role="alert" className="card flex flex-wrap items-center justify-between gap-2 p-4">
+          <span>Dashboard totals could not be refreshed.</span>
+          <button className="btn-ghost" onClick={() => summary.refetch()}>Retry</button>
+        </div>}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-busy={summary.isLoading}>
           {/* `|| !s` as well as isLoading: a cached-but-undefined result would
               otherwise fall through and throw on s.total_orders. Eight
               skeletons, one per tile, so the grid does not reflow on arrival. */}
-          {summary.isLoading || !s ? (
+          {summary.isLoading ? (
             Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-20" />)
-          ) : (
+          ) : s && (
             <>
               <KpiCard label="Total Orders" value={s.total_orders} />
               <KpiCard label="Pending" value={s.pending} accent="text-amber-600" />
@@ -122,7 +137,7 @@ export default function Dashboard() {
                 <XAxis dataKey="vehicle" tick={{ fontSize: 10 }} interval={0} angle={-30} textAnchor="end" height={60} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="distance_km" fill="#2f66f6" name="Distance (km)" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="distance_km" fill="#087b6b" name="Distance (km)" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
