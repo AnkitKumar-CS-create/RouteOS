@@ -149,6 +149,8 @@ export interface OptimizationRun {
   // one place; the cost is that the inner shapes cannot be referenced
   // elsewhere, which is fine while only RoutePlanner reads them.
   result_payload?: {
+    order_ids?: number[];
+    vehicle_ids?: number[];
     routes: {
       vehicle_id: number;
       registration_number: string;
