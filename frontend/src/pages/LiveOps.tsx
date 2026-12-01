@@ -125,10 +125,21 @@ export default function LiveOps() {
       // to run - an expected state, not a failure - so the flag is checked in
       // onSuccess rather than onError.
       if (r.started === false) push(r.reason || "Nothing to simulate", "error");
-      else push(`Simulation started at ${speed}x`, "success");
+      else {
+        qc.invalidateQueries({ queryKey: ["sim-status"] });
+        push(`Simulation started at ${speed}x`, "success");
+      }
     },
+    onError: (error) => push(error.message, "error"),
   });
-  const stopMut = useMutation({ mutationFn: () => simulationApi.stop(), onSuccess: () => push("Stopped", "info") });
+  const stopMut = useMutation({
+    mutationFn: () => simulationApi.stop(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sim-status"] });
+      push("Stopped", "info");
+    },
+    onError: (error) => push(error.message, "error"),
+  });
   const trafficMut = useMutation({
     mutationFn: (sev: string) => simulationApi.traffic(selectedRoute!, sev),
     onSuccess: (r) => push(`Traffic applied: +${r.added_delay_minutes} min`, "info"),
