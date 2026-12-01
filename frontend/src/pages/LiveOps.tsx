@@ -171,27 +171,27 @@ export default function LiveOps() {
           </span>
         }
         actions={
-          <div className="flex items-center gap-2">
-            <select className="input py-1.5" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Simulation speed" className="input w-auto py-1.5" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
               <option value={1}>1x</option>
               <option value={5}>5x</option>
               <option value={20}>20x</option>
             </select>
-            <button className="btn-primary" disabled={startMut.isPending} onClick={() => startMut.mutate()}>▶ Start Simulation</button>
-            <button className="btn-ghost" onClick={() => stopMut.mutate()}>■ Stop</button>
+            <button className="btn-primary" disabled={startMut.isPending} onClick={() => startMut.mutate()}>Start simulation</button>
+            <button className="btn-ghost" onClick={() => stopMut.mutate()}>Stop</button>
           </div>
         }
       />
       {warning && (
-        <div className="flex items-center justify-between bg-amber-50 px-6 py-2 text-sm text-amber-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-4 py-2 text-sm text-amber-800 sm:px-6">
           <span>⚠ {warning}</span>
           <button className="btn-primary py-1" disabled={!selectedRoute || reoptMut.isPending} onClick={() => reoptMut.mutate()}>
             Reoptimize affected route
           </button>
         </div>
       )}
-      <div className="grid flex-1 grid-cols-12 overflow-hidden">
-        <div className="col-span-9">
+      <div className="grid flex-1 gap-4 p-4 lg:min-h-0 lg:grid-cols-[minmax(0,3fr)_minmax(17rem,1fr)]">
+        <div className="card relative isolate min-h-80 overflow-hidden">
           <MapContainer center={NCR_CENTER} zoom={11} className="h-full">
             <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap" />
             {depot && <Marker position={[depot.latitude, depot.longitude]} icon={depotIcon}><Popup>{depot.name}</Popup></Marker>}
@@ -219,7 +219,7 @@ export default function LiveOps() {
             })}
           </MapContainer>
         </div>
-        <div className="col-span-3 flex flex-col overflow-hidden border-l border-ink-200 bg-white">
+        <div className="card flex flex-col overflow-hidden">
           <div className="border-b border-ink-200 p-4">
             <h3 className="mb-2 text-sm font-semibold">Active Routes ({routes.data?.length || 0})</h3>
             <div className="max-h-56 space-y-1 overflow-y-auto">
