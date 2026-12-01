@@ -114,7 +114,7 @@ export function ErrorState({ message }: { message: string }) {
  * when the data arrives.
  */
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div className={`animate-pulse rounded-sm bg-ink-200 ${className}`} />;
+  return <div aria-hidden="true" className={`motion-safe:animate-pulse rounded-xl border border-ink-200 bg-ink-100 ${className}`} />;
 }
 
 /**

@@ -32,29 +32,29 @@
      stays available alongside them.
 
      brand — the accent: primary buttons, active nav, links. */
-  --color-brand-50: #eef4ff;
-  --color-brand-100: #d9e6ff;
-  --color-brand-200: #bcd2ff;
-  --color-brand-300: #8db4ff;
-  --color-brand-400: #578bff;
-  --color-brand-500: #2f66f6;
-  --color-brand-600: #1a4be0;
-  --color-brand-700: #163bb8;
-  --color-brand-800: #183494;
-  --color-brand-900: #192f75;
+  --color-brand-50: #e8f7f4;
+  --color-brand-100: #c9efe7;
+  --color-brand-200: #a0e1d3;
+  --color-brand-300: #70cfbd;
+  --color-brand-400: #36b7a1;
+  --color-brand-500: #0e9d87;
+  --color-brand-600: #087b6b;
+  --color-brand-700: #066256;
+  --color-brand-800: #094e46;
+  --color-brand-900: #0a403a;
 
   /* ink — everything structural. 900 is body text, 500-400 muted text,
      300-200 borders, 50 the page background. */
-  --color-ink-50: #f6f7f9;
+  --color-ink-50: #f1f5f8;
   --color-ink-100: #eceef2;
   --color-ink-200: #d5dae2;
   --color-ink-300: #b0b9c8;
-  --color-ink-400: #8593a8;
+  --color-ink-400: #5d6e81;
   --color-ink-500: #66748c;
   --color-ink-600: #515d73;
   --color-ink-700: #434c5e;
   --color-ink-800: #3a4150;
-  --color-ink-900: #0f172a;
+  --color-ink-900: #122538;
 
   /* Inter is loaded from Google Fonts in index.html. The fallbacks matter:
      if that request is blocked the app still renders in the system font

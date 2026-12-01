@@ -2,6 +2,7 @@
 //
 // Presentational only — neither component fetches anything. Layout reads the
 // auth store purely to render the user's name and the sign-out button.
+import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../stores/auth";
 
@@ -33,48 +34,48 @@ const NAV = [
  */
 export function Layout() {
   const { user, logout } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
   return (
     // h-screen + overflow-hidden here, with overflow-y-auto on <main> below, is
     // what pins the sidebar while the content scrolls. It is also what gives
     // the map screens a bounded height to fill: RoutePlanner and LiveOps rely
     // on this, since Leaflet needs a container with a real height.
-    <div className="flex h-screen overflow-hidden">
-      <aside className="flex w-60 flex-col border-r border-ink-200 bg-white">
-        <div className="flex items-center gap-2 px-5 py-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-sm font-bold text-white">
-            R
-          </div>
-          <div>
-            <div className="text-sm font-semibold leading-tight">RouteOS</div>
-            <div className="text-[10px] uppercase tracking-wider text-ink-400">Fleet Optimization</div>
-          </div>
-        </div>
-
-        {/* flex-1 pushes the user block below to the bottom of the sidebar. */}
-        <nav className="flex-1 space-y-0.5 px-3 py-2">
+    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
+      <div className="flex items-center justify-between bg-ink-900 px-4 py-3 text-white md:hidden">
+        <NavLink to="/" onClick={() => setMenuOpen(false)}><Wordmark /></NavLink>
+        <button type="button" className="rounded-md border border-white/30 px-3 py-2 text-sm"
+          aria-controls="workspace-navigation" aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? "Close menu" : "Menu"}
+        </button>
+      </div>
+      <aside id="workspace-navigation" className={`${menuOpen ? "flex" : "hidden"} max-h-[62dvh] shrink-0 flex-col overflow-y-auto bg-ink-900 text-white md:flex md:max-h-none md:w-60`}>
+        <NavLink to="/" className="mx-5 my-6 hidden md:block"><Wordmark /></NavLink>
+        <nav aria-label="Workspace" className="flex-1 space-y-1 px-3 py-2">
           {NAV.map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               end={n.end}
+              onClick={() => setMenuOpen(false)}
               // NavLink passes its own active state to a className function,
               // so the highlight needs no manual comparison against the
               // current location.
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive ? "bg-brand-50 text-brand-700" : "text-ink-600 hover:bg-ink-100"
+                  isActive ? "bg-brand-400/20 text-brand-200" : "text-slate-300 hover:bg-white/10 hover:text-white"
                 }`
               }
             >
-              <span className="text-ink-400">{n.icon}</span>
+              <span aria-hidden="true" className="w-5 text-center text-brand-300">{n.icon}</span>
               {n.label}
             </NavLink>
           ))}
         </nav>
 
-        <div className="border-t border-ink-200 p-3">
+        <div className="border-t border-white/15 p-3">
           {/* The user's name doubles as the link to Settings. */}
-          <NavLink to="/settings" className="block rounded-lg px-3 py-2 text-sm text-ink-600 hover:bg-ink-100">
+          <NavLink to="/settings" onClick={() => setMenuOpen(false)} className="block rounded-lg px-3 py-2 text-sm text-white hover:bg-white/10">
             {/* Optional chaining because Layout can render for the instant
                 before the auth store settles. */}
             <div className="font-medium">{user?.name}</div>
@@ -82,7 +83,7 @@ export function Layout() {
           </NavLink>
           {/* No confirmation: logout only drops a local token, so it costs
               nothing to undo by signing in again. */}
-          <button className="btn-ghost mt-1 w-full" onClick={logout}>
+          <button className="btn mt-1 w-full border border-white/15 text-slate-200 hover:bg-white/10" onClick={logout}>
             Sign out
           </button>
         </div>
@@ -90,7 +91,7 @@ export function Layout() {
 
       {/* The only scrolling region. <Outlet/> is where the matched child route
           renders — see the nested routes in App.tsx. */}
-      <main className="flex-1 overflow-y-auto bg-ink-50">
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-ink-50">
         <Outlet />
       </main>
     </div>
@@ -109,14 +110,23 @@ export function Layout() {
  */
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between border-b border-ink-200 bg-white px-6 py-4">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-ink-200 bg-white px-4 py-5 sm:px-6">
       <div>
-        <h1 className="text-lg font-semibold">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         {subtitle && <p className="text-sm text-ink-400">{subtitle}</p>}
       </div>
       {/* Right-aligned action slot. Pages pass `editable && <button/>`, so a
           VIEWER simply gets nothing here. */}
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
+  );
+}
+
+function Wordmark() {
+  return (
+    <span className="flex items-center gap-3">
+      <span aria-hidden="true" className="grid size-9 place-items-center rounded-lg bg-brand-300 font-bold text-ink-900">R</span>
+      <span className="text-xl font-bold tracking-tight">RouteOS</span>
+    </span>
   );
 }
