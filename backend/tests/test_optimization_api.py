@@ -510,3 +510,35 @@ class TestRunLog:
         runs = (await as_dispatcher.get(f"{API}/optimization/runs")).json()
         assert len(runs) == 2
         assert runs[0]["created_at"] >= runs[1]["created_at"]
+
+
+async def test_job_records_failure_when_selected_vehicles_become_unavailable(db, depot, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.models.enums import OptimizationObjective, OptimizationStatus
+    from app.models.optimization import OptimizationRun
+    from app.schemas.optimization import OptimizationRequest
+    from app.services import optimization_service
+
+    await _make_orders(db, depot)
+    run = OptimizationRun(
+        depot_id=depot.id,
+        status=OptimizationStatus.PROCESSING,
+        objective=OptimizationObjective.BALANCED,
+        orders_count=4,
+        vehicles_count=1,
+    )
+    db.add(run)
+    await db.flush()
+    factory = async_sessionmaker(
+        bind=await db.connection(), join_transaction_mode="create_savepoint",
+        expire_on_commit=False, autoflush=False,
+    )
+    monkeypatch.setattr(optimization_service, "AsyncSessionLocal", factory)
+
+    await optimization_service._run_job(
+        run.id, OptimizationRequest(depot_id=depot.id), budget=1
+    )
+    await db.refresh(run)
+    assert run.status == OptimizationStatus.FAILED
+    assert run.error_message == "No available vehicles match the request"

@@ -364,7 +364,7 @@ async def _execute_run(
             "comparison": comparison,
             "objective_value": chosen.objective_value,
             "execution_time_ms": elapsed_ms,
-            "matrix_source": optimized.matrix_source,
+            "matrix_source": chosen.matrix_source,
             # Stored so accept_plan can turn relative ETAs back into absolute
             # timestamps against the SAME origin the solver used.
             "horizon": horizon.isoformat(),
@@ -381,6 +381,8 @@ async def _execute_run(
         }
 
         run.status = OptimizationStatus.COMPLETED
+        run.orders_count = len(orders)
+        run.vehicles_count = len(vehicles)
         run.assigned_count = opt_metrics["assigned_orders"]
         run.unassigned_count = opt_metrics["unassigned_orders"]
         run.total_distance_before = comparison["baseline"]["total_distance_km"]
@@ -503,15 +505,18 @@ async def _run_job(run_id: int, req: OptimizationRequest, budget: int) -> None:
                 depot, orders, vehicles = await _load_inputs(db, req)
                 run = await _execute_run(db, run, req, depot, orders, vehicles, budget)
             except Exception as exc:  # noqa: BLE001
-                # _execute_run already marks FAILED and re-raises; catch so the
-                # task never dies silently, and always tell the clients.
-                #
-                # This matters more in a background task than in a request: an
-                # unhandled exception here would be swallowed by asyncio, and the
-                # client would poll a PROCESSING row that never resolves.
+                # Input reload or final persistence can fail outside the solve's
+                # exception handler. Recover the session before marking the run.
                 logger.exception("optimization run %s failed", run_id)
+                await db.rollback()
+                failed = await db.get(OptimizationRun, run_id)
+                message = exc.message if isinstance(exc, APIError) else "Optimization job failed. Try again."
+                if failed is not None and failed.status == OptimizationStatus.PROCESSING:
+                    failed.status = OptimizationStatus.FAILED
+                    failed.error_message = message
+                    await db.commit()
                 await manager.broadcast(
-                    "OPTIMIZATION_FAILED", {"run_id": run_id, "error": str(exc)[:200]}
+                    "OPTIMIZATION_FAILED", {"run_id": run_id, "error": message}
                 )
                 return
 
