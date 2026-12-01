@@ -100,7 +100,7 @@
 
    The grey background shows while tiles are still loading.
 
-   Deliberately NOT in a layer. leaflet.css (linked in index.html) is
+   Deliberately NOT in a layer. Leaflet's bundled stylesheet is
    unlayered, and unlayered CSS beats every layer whatever its order, so
    inside a layer this background would lose to Leaflet's own #ddd.
 

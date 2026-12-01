@@ -8,6 +8,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import "leaflet/dist/leaflet.css";
 import "./index.css";
 
 // The server-state cache shared by every useQuery/useMutation in the app.
