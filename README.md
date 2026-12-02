@@ -50,7 +50,3 @@ The six-stop integration check exercised capacity, delivery windows, WebSocket t
 - [Original README at the upstream baseline](https://github.com/dhanoliya-ji/ROUTE-OPTIMIZATION-SYSTEM/blob/2dff8a9a816bece06620df5321ead3f063acebab/README.md)
 
 Fleet movement is synthetic. Local distances use haversine estimates with a road factor by default. Initial plans account for delivery windows, while the inherited disruption re-optimizer focuses on the order of remaining stops. The demo uses process-local jobs and telemetry, and its WebSocket endpoint is intended for the local demo.
-
-## Attribution
-
-RouteOS is based on the [original project by dhanoliya-ji](https://github.com/dhanoliya-ji/ROUTE-OPTIMIZATION-SYSTEM). This branch builds on the upstream application, algorithms, tests, and documentation. Copyright © 2026 dhanoliya-ji. Distributed under the [MIT License](LICENSE).
