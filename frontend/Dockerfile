@@ -35,7 +35,7 @@ RUN npm run build
 # --- serve stage ---
 # Pinned to a digest as well as a tag: a tag can be re-pointed, a digest
 # cannot. Dependabot (docker ecosystem) bumps the digest when the tag moves.
-FROM nginx:1.31-alpine@sha256:a3554c0d0b48177b1413c26e01f695334428020d9df01243fbae3e11cfd17417
+FROM nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Only the built output crosses from the build stage — no source, no
 # node_modules.
